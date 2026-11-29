@@ -1,18 +1,24 @@
 {
   "name": "discord-farm-bot",
   "version": "1.0.0",
-  "description": "",
+  "description": "Discord bot that stays in a voice call 24/7",
   "main": "index.js",
   "scripts": {
+    "start": "node index.js",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
-  "keywords": [],
-  "author": "",
+  "keywords": [
+    "discord",
+    "bot",
+    "voice",
+    "farming"
+  ],
+  "author": "Luan Zaramella",
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
     "@discordjs/voice": "^0.19.2",
     "discord.js": "^14.28.1",
-    "opusscript": "^0.0.8"
+    "opusscript": "^0.1.1"
   }
 }

@@ -112,7 +112,7 @@ function restartSilentStream() {
     setTimeout(() => {
         const silentStream = createSilentOpusStream();
         const resource = createAudioResource(silentStream, {
-            inputType: 'opus', // Agora usamos Opus
+            inputType: 'opus',
             inlineVolume: true
         });
         audioPlayer.play(resource);
