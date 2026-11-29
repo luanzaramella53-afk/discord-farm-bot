@@ -174,7 +174,7 @@ function restartSilentStream() {
             inputType: 'opus'
         });
         audioPlayer.play(resource);
-        console.log('🔊 Transmitindo silêncio Opus (𝐃𝐞𝐯𝐞𝐥𝐨𝐩𝐞𝐝 𝐛𝐲: @Ansiedade '00⛧).');
+        console.log('🔊 Transmitindo silêncio Opus (farming horas).');
     }, 500);
 }
 
@@ -257,7 +257,10 @@ function scheduleReconnect() {
 client.once('ready', async () => {
     console.log(`🤖 Bot logado como ${client.user.tag}`);
     client.user.setPresence({
-        activities: [{ name: 'Farming horas...', type: ActivityType.Listening }],
+        activities: [{ 
+            name: "𝐃𝐞𝐯𝐞𝐥𝐨𝐩𝐞𝐝 𝐛𝐲: @Ansiedade '00⛧",
+            type: ActivityType.Listening 
+        }],
         status: 'online'
     });
     joinChannel();
