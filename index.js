@@ -111,6 +111,7 @@ function restartSilentStream() {
     
     setTimeout(() => {
         const silentStream = createSilentOpusStream();
+        // VERIFICAÇÃO: Garanta que a linha abaixo seja 'opus'
         const resource = createAudioResource(silentStream, {
             inputType: 'opus',
             inlineVolume: true
