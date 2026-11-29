@@ -38,30 +38,35 @@ function initOpus() {
     if (opusEncoder) return opusEncoder;
 
     try {
-        // Determine a classe Encoder correta
-        let EncoderClass = opus.Encoder;
+        // Determina a classe Encoder correta
+        // A API mudou: agora é OpusEncoder em versões recentes
+        let EncoderClass = opus.OpusEncoder || opus.Encoder;
         
-        // Fallback para casos em que a classe é o módulo inteiro ou está em .default
-        if (!EncoderClass && opus.default && opus.default.Encoder) {
-            EncoderClass = opus.default.Encoder;
-        } else if (!EncoderClass && typeof opus === 'function') {
-            // Em algumas versões muito antigas ou experimentais, o módulo inteiro é a classe
-            EncoderClass = opus;
+        // Fallbacks adicionais por segurança
+        if (!EncoderClass && opus.default && (opus.default.OpusEncoder || opus.default.Encoder)) {
+            EncoderClass = opus.default.OpusEncoder || opus.default.Encoder;
         }
 
         if (!EncoderClass) {
-            throw new Error("Não foi possível encontrar a classe Encoder no @discordjs/opus.");
+            throw new Error("Não foi possível encontrar a classe OpusEncoder/Encoder no @discordjs/opus. Keys disponíveis: " + Object.keys(opus).join(", "));
         }
 
-        // API moderna do @discordjs/opus (0.9+)
+        // API moderna do @discordjs/opus
         // sampleRate: 48000, channels: 2 (estéreo)
         opusEncoder = new EncoderClass(48000, 2);
+        
+        // Verifica se os métodos existem (a API também pode ter mudado nomes de métodos)
+        if (typeof opusEncoder.setBitrate !== 'function') {
+            throw new Error("Método setBitrate não encontrado. API do Opus pode ter mudado.");
+        }
+
         opusEncoder.setBitrate(32000); // 32kbps
         opusEncoder.setFec(false);
         opusEncoder.setPlc(false);
         opusEncoder.setDtx(false);
         opusEncoder.setApplication(32); // OPUS_APPLICATION_VOIP
-        console.log("✅ Encoder Opus inicializado com sucesso.");
+        
+        console.log("✅ Encoder Opus inicializado com sucesso usando:", EncoderClass.name || 'OpusEncoder');
         return opusEncoder;
     } catch (error) {
         console.error("❌ Falha ao inicializar o Encoder Opus:", error);
