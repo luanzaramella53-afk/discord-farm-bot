@@ -9,7 +9,7 @@ const {
 } = require('@discordjs/voice');
 const { PassThrough } = require('stream');
 const http = require('http');
-const OpusScript = require('opusscript');
+const opus = require('@discordjs/opus');
 
 // ================= CONFIGURAÇÕES =================
 const CONFIG = {
@@ -32,16 +32,38 @@ let isConnecting = false;
 let reconnectTimer = null;
 let opusEncoder;
 
-// Inicializa o Encoder Opus
+// Inicializa o Encoder Opus (Usando @discordjs/opus)
 function initOpus() {
     if (!opusEncoder) {
-        opusEncoder = new OpusScript({
-            application: 32, // VOIP
-            bitrate: 32000, // 32kbps
-            channelCount: 2, // Estéreo
-            frameSize: 960,  // 20ms
-            sampleRate: 48000
-        });
+        // Verifica se o encoder nativo está disponível
+        if (!opus.isLoaded()) {
+            console.warn("Encoder nativo Opus não encontrado. Tentando carregar opusscript como fallback...");
+            // Fallback caso @discordjs/opus não encontre o binário nativo
+            try {
+                const OpusScript = require('opusscript');
+                opusEncoder = new OpusScript({
+                    application: 32,
+                    bitrate: 32000,
+                    channelCount: 2,
+                    frameSize: 960,
+                    sampleRate: 48000
+                });
+                // Adiciona um flag para saber qual encoder está sendo usado
+                opusEncoder._isOpusScript = true;
+            } catch (e) {
+                console.error("Nenhum encoder Opus disponível. Instale @discordjs/opus ou opusscript.");
+                throw e;
+            }
+        } else {
+            // Usa o encoder nativo do @discordjs/opus
+            opusEncoder = new opus.Encoder(48000, 2);
+            opusEncoder.setBitrate(32000);
+            opusEncoder.setFec(false);
+            opusEncoder.setPlc(false);
+            opusEncoder.setDtx(false);
+            opusEncoder.setApplication(32); // OPUS_APPLICATION_VOIP
+            opusEncoder._isOpusScript = false;
+        }
     }
 }
 
@@ -84,8 +106,14 @@ function createSilentOpusStream() {
         }
 
         try {
-            // Converte o PCM mudo para Opus
-            const opusFrame = opusEncoder.encode(silencePcmBuffer);
+            let opusFrame;
+            if (opusEncoder._isOpusScript) {
+                // Usa OpusScript
+                opusFrame = opusEncoder.encode(silencePcmBuffer);
+            } else {
+                // Usa @discordjs/opus nativo
+                opusFrame = opusEncoder.encode(silencePcmBuffer, frameSize);
+            }
             stream.write(opusFrame);
         } catch (error) {
             console.error('Erro ao codificar Opus:', error);
@@ -111,7 +139,6 @@ function restartSilentStream() {
     
     setTimeout(() => {
         const silentStream = createSilentOpusStream();
-        // VERIFICAÇÃO: Garanta que a linha abaixo seja 'opus'
         const resource = createAudioResource(silentStream, {
             inputType: 'opus',
             inlineVolume: true
