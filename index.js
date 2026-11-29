@@ -38,36 +38,50 @@ function initOpus() {
     if (opusEncoder) return opusEncoder;
 
     try {
-        // Determina a classe Encoder correta
-        // A API mudou: agora é OpusEncoder em versões recentes
-        let EncoderClass = opus.OpusEncoder || opus.Encoder;
-        
-        // Fallbacks adicionais por segurança
-        if (!EncoderClass && opus.default && (opus.default.OpusEncoder || opus.default.Encoder)) {
-            EncoderClass = opus.default.OpusEncoder || opus.default.Encoder;
+        // 1. Identifica a classe correta
+        // O log mostrou que a key é 'OpusEncoder'
+        let EncoderClass = null;
+
+        if (opus.OpusEncoder) {
+            EncoderClass = opus.OpusEncoder;
+            console.log("Usando classe: opus.OpusEncoder");
+        } else if (opus.Encoder) {
+            EncoderClass = opus.Encoder;
+            console.log("Usando classe: opus.Encoder");
+        } else if (opus.default && opus.default.OpusEncoder) {
+            EncoderClass = opus.default.OpusEncoder;
+            console.log("Usando classe: opus.default.OpusEncoder");
         }
 
         if (!EncoderClass) {
-            throw new Error("Não foi possível encontrar a classe OpusEncoder/Encoder no @discordjs/opus. Keys disponíveis: " + Object.keys(opus).join(", "));
+            throw new Error("Classe Encoder não encontrada. Keys disponíveis: " + Object.keys(opus).join(", "));
         }
 
-        // API moderna do @discordjs/opus
+        // 2. Instancia o encoder
         // sampleRate: 48000, channels: 2 (estéreo)
         opusEncoder = new EncoderClass(48000, 2);
         
-        // Verifica se os métodos existem (a API também pode ter mudado nomes de métodos)
-        if (typeof opusEncoder.setBitrate !== 'function') {
-            throw new Error("Método setBitrate não encontrado. API do Opus pode ter mudado.");
+        // 3. Configura as opções
+        // Verificamos se os métodos existem para evitar erros se a API mudar novamente
+        if (typeof opusEncoder.setBitrate === 'function') {
+            opusEncoder.setBitrate(32000); // 32kbps
+        }
+        if (typeof opusEncoder.setFec === 'function') {
+            opusEncoder.setFec(false);
+        }
+        if (typeof opusEncoder.setPlc === 'function') {
+            opusEncoder.setPlc(false);
+        }
+        if (typeof opusEncoder.setDtx === 'function') {
+            opusEncoder.setDtx(false);
+        }
+        if (typeof opusEncoder.setApplication === 'function') {
+            opusEncoder.setApplication(32); // OPUS_APPLICATION_VOIP
         }
 
-        opusEncoder.setBitrate(32000); // 32kbps
-        opusEncoder.setFec(false);
-        opusEncoder.setPlc(false);
-        opusEncoder.setDtx(false);
-        opusEncoder.setApplication(32); // OPUS_APPLICATION_VOIP
-        
-        console.log("✅ Encoder Opus inicializado com sucesso usando:", EncoderClass.name || 'OpusEncoder');
+        console.log("✅ Encoder Opus inicializado com sucesso.");
         return opusEncoder;
+
     } catch (error) {
         console.error("❌ Falha ao inicializar o Encoder Opus:", error);
         throw error;
