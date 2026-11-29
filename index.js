@@ -15,77 +15,10 @@ const http = require('http');
 let opus;
 try {
     opus = require('@discordjs/opus');
-    // Log para debug: Verifique os logs do Render para ver o que foi carregado
     console.log("✅ @discordjs/opus carregado. Keys:", Object.keys(opus));
-    console.log("✅ Tipo do objeto opus:", typeof opus);
-    console.log("✅ Has Encoder property?", 'Encoder' in opus);
-    console.log("✅ Has default property?", 'default' in opus);
-    
-    // Se a versão mais recente usar exportação padrão, ajuste aqui
-    // Em algumas versões, a classe pode estar em opus.default ou ser o próprio opus
-    if (typeof opus !== 'function' && !opus.Encoder) {
-        console.warn("⚠️ Estrutura inesperada do @discordjs/opus. Tentando fallbacks...");
-    }
 } catch (e) {
     console.error("❌ Falha ao carregar @discordjs/opus:", e.message);
     process.exit(1);
-}
-
-// ... (restante do seu código)
-
-// Inicializa o Encoder Opus
-function initOpus() {
-    if (opusEncoder) return opusEncoder;
-
-    try {
-        // 1. Identifica a classe correta
-        // O log mostrou que a key é 'OpusEncoder'
-        let EncoderClass = null;
-
-        if (opus.OpusEncoder) {
-            EncoderClass = opus.OpusEncoder;
-            console.log("Usando classe: opus.OpusEncoder");
-        } else if (opus.Encoder) {
-            EncoderClass = opus.Encoder;
-            console.log("Usando classe: opus.Encoder");
-        } else if (opus.default && opus.default.OpusEncoder) {
-            EncoderClass = opus.default.OpusEncoder;
-            console.log("Usando classe: opus.default.OpusEncoder");
-        }
-
-        if (!EncoderClass) {
-            throw new Error("Classe Encoder não encontrada. Keys disponíveis: " + Object.keys(opus).join(", "));
-        }
-
-        // 2. Instancia o encoder
-        // sampleRate: 48000, channels: 2 (estéreo)
-        opusEncoder = new EncoderClass(48000, 2);
-        
-        // 3. Configura as opções
-        // Verificamos se os métodos existem para evitar erros se a API mudar novamente
-        if (typeof opusEncoder.setBitrate === 'function') {
-            opusEncoder.setBitrate(32000); // 32kbps
-        }
-        if (typeof opusEncoder.setFec === 'function') {
-            opusEncoder.setFec(false);
-        }
-        if (typeof opusEncoder.setPlc === 'function') {
-            opusEncoder.setPlc(false);
-        }
-        if (typeof opusEncoder.setDtx === 'function') {
-            opusEncoder.setDtx(false);
-        }
-        if (typeof opusEncoder.setApplication === 'function') {
-            opusEncoder.setApplication(32); // OPUS_APPLICATION_VOIP
-        }
-
-        console.log("✅ Encoder Opus inicializado com sucesso.");
-        return opusEncoder;
-
-    } catch (error) {
-        console.error("❌ Falha ao inicializar o Encoder Opus:", error);
-        throw error;
-    }
 }
 
 // ================= CONFIGURAÇÕES =================
@@ -115,21 +48,53 @@ let isConnecting = false;
 let reconnectTimer = null;
 let opusEncoder;
 
-// Inicializa o Encoder Opus
+// Inicializa o Encoder Opus (Corrigido para OpusEncoder)
 function initOpus() {
     if (opusEncoder) return opusEncoder;
 
     try {
-        // API moderna do @discordjs/opus (0.9+)
+        // Detecta a classe correta (OpusEncoder ou Encoder)
+        let EncoderClass = null;
+
+        if (opus.OpusEncoder) {
+            EncoderClass = opus.OpusEncoder;
+            console.log("✅ Usando classe: opus.OpusEncoder");
+        } else if (opus.Encoder) {
+            EncoderClass = opus.Encoder;
+            console.log("✅ Usando classe: opus.Encoder");
+        } else if (opus.default && opus.default.OpusEncoder) {
+            EncoderClass = opus.default.OpusEncoder;
+            console.log("✅ Usando classe: opus.default.OpusEncoder");
+        }
+
+        if (!EncoderClass) {
+            throw new Error("Classe Encoder não encontrada. Keys disponíveis: " + Object.keys(opus).join(", "));
+        }
+
+        // Instancia o encoder
         // sampleRate: 48000, channels: 2 (estéreo)
-        opusEncoder = new opus.Encoder(48000, 2);
-        opusEncoder.setBitrate(32000); // 32kbps
-        opusEncoder.setFec(false);
-        opusEncoder.setPlc(false);
-        opusEncoder.setDtx(false); // Importante: Garante que pacotes sejam enviados mesmo no silêncio
-        opusEncoder.setApplication(32); // OPUS_APPLICATION_VOIP
+        opusEncoder = new EncoderClass(48000, 2);
+        
+        // Configura as opções (com verificação de existência)
+        if (typeof opusEncoder.setBitrate === 'function') {
+            opusEncoder.setBitrate(32000); // 32kbps
+        }
+        if (typeof opusEncoder.setFec === 'function') {
+            opusEncoder.setFec(false);
+        }
+        if (typeof opusEncoder.setPlc === 'function') {
+            opusEncoder.setPlc(false);
+        }
+        if (typeof opusEncoder.setDtx === 'function') {
+            opusEncoder.setDtx(false);
+        }
+        if (typeof opusEncoder.setApplication === 'function') {
+            opusEncoder.setApplication(32); // OPUS_APPLICATION_VOIP
+        }
+
         console.log("✅ Encoder Opus inicializado com sucesso.");
         return opusEncoder;
+
     } catch (error) {
         console.error("❌ Falha ao inicializar o Encoder Opus:", error);
         throw error;
@@ -205,7 +170,6 @@ function restartSilentStream() {
 
     setTimeout(() => {
         const silentStream = createSilentOpusStream();
-        // CORREÇÃO: Removi inlineVolume: true. Não é necessário para Opus puro.
         const resource = createAudioResource(silentStream, {
             inputType: 'opus'
         });
@@ -241,10 +205,9 @@ async function joinChannel() {
             guildId: CONFIG.guildId,
             adapterCreator: guild.voiceAdapterCreator,
             selfDeaf: true,
-            selfMute: false // Garante que o bot envie pacotes de áudio
+            selfMute: false
         });
 
-        // CORREÇÃO: Use a enumeração VoiceConnectionStatus.Ready
         await entersState(audioConnection, VoiceConnectionStatus.Ready, 10000);
         console.log('✅ Conectado ao canal de voz com sucesso.');
 
@@ -252,7 +215,7 @@ async function joinChannel() {
             audioPlayer = createAudioPlayer({
                 behaviors: {
                     noSubscriber: NoSubscriberBehavior.Pause,
-                    maxMissedFrames: 5 // Aumentado para 5 (100ms) para tolerar oscilações
+                    maxMissedFrames: 5
                 }
             });
 
