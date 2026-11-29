@@ -174,7 +174,7 @@ function restartSilentStream() {
             inputType: 'opus'
         });
         audioPlayer.play(resource);
-        console.log('🔊 Transmitindo silêncio Opus (farming horas).');
+        console.log('🔊 Transmitindo silêncio Opus (𝐃𝐞𝐯𝐞𝐥𝐨𝐩𝐞𝐝 𝐛𝐲: @Ansiedade '00⛧).');
     }, 500);
 }
 
