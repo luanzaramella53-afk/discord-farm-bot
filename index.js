@@ -9,7 +9,16 @@ const {
 } = require('@discordjs/voice');
 const { PassThrough } = require('stream');
 const http = require('http');
-const opus = require('@discordjs/opus');
+
+// Tentativa de carregar o encoder Opus
+// O @discordjs/opus tenta carregar o binário nativo automaticamente.
+let opus;
+try {
+    opus = require('@discordjs/opus');
+} catch (e) {
+    console.error("Falha ao carregar @discordjs/opus. Verifique se a instalação foi bem-sucedida.");
+    process.exit(1);
+}
 
 // ================= CONFIGURAÇÕES =================
 const CONFIG = {
@@ -18,6 +27,12 @@ const CONFIG = {
     channelId: process.env.CHANNEL_ID
 };
 // ================================================
+
+// Validação
+if (!CONFIG.token || !CONFIG.guildId || !CONFIG.channelId) {
+    console.error("❌ Erro: Variáveis de ambiente faltando. Defina DISCORD_TOKEN, GUILD_ID e CHANNEL_ID.");
+    process.exit(1);
+}
 
 const client = new Client({
     intents: [
@@ -32,38 +47,24 @@ let isConnecting = false;
 let reconnectTimer = null;
 let opusEncoder;
 
-// Inicializa o Encoder Opus (Usando @discordjs/opus)
+// Inicializa o Encoder Opus
 function initOpus() {
-    if (!opusEncoder) {
-        // Verifica se o encoder nativo está disponível
-        if (!opus.isLoaded()) {
-            console.warn("Encoder nativo Opus não encontrado. Tentando carregar opusscript como fallback...");
-            // Fallback caso @discordjs/opus não encontre o binário nativo
-            try {
-                const OpusScript = require('opusscript');
-                opusEncoder = new OpusScript({
-                    application: 32,
-                    bitrate: 32000,
-                    channelCount: 2,
-                    frameSize: 960,
-                    sampleRate: 48000
-                });
-                // Adiciona um flag para saber qual encoder está sendo usado
-                opusEncoder._isOpusScript = true;
-            } catch (e) {
-                console.error("Nenhum encoder Opus disponível. Instale @discordjs/opus ou opusscript.");
-                throw e;
-            }
-        } else {
-            // Usa o encoder nativo do @discordjs/opus
-            opusEncoder = new opus.Encoder(48000, 2);
-            opusEncoder.setBitrate(32000);
-            opusEncoder.setFec(false);
-            opusEncoder.setPlc(false);
-            opusEncoder.setDtx(false);
-            opusEncoder.setApplication(32); // OPUS_APPLICATION_VOIP
-            opusEncoder._isOpusScript = false;
-        }
+    if (opusEncoder) return opusEncoder;
+
+    try {
+        // API moderna do @discordjs/opus (0.9+)
+        // sampleRate: 48000, channels: 2 (estéreo)
+        opusEncoder = new opus.Encoder(48000, 2);
+        opusEncoder.setBitrate(32000); // 32kbps
+        opusEncoder.setFec(false);
+        opusEncoder.setPlc(false);
+        opusEncoder.setDtx(false);
+        opusEncoder.setApplication(32); // OPUS_APPLICATION_VOIP
+        console.log("✅ Encoder Opus inicializado com sucesso.");
+        return opusEncoder;
+    } catch (error) {
+        console.error("❌ Falha ao inicializar o Encoder Opus:", error);
+        throw error;
     }
 }
 
@@ -80,17 +81,19 @@ server.listen(port, () => {
 
 // Cria um stream de silêncio Opus
 function createSilentOpusStream() {
-    initOpus();
-    
+    const encoder = initOpus();
+
     const stream = new PassThrough({
         objectMode: false,
         highWaterMark: 65536
     });
 
+    // 960 samples = 20ms de áudio em 48kHz
     const frameSize = 960;
-    const bytesPerFrame = frameSize * 2 * 2; // 48 samples * 2 bytes (16-bit) * 2 channels
+    // 960 samples * 2 bytes (16-bit) * 2 channels (estéreo)
+    const bytesPerFrame = frameSize * 2 * 2;
 
-    // Buffer de silêncio PCM (zeros)
+    // Buffer de silêncio PCM (todos zeros)
     const silencePcmBuffer = Buffer.alloc(bytesPerFrame);
 
     let isRunning = true;
@@ -99,21 +102,17 @@ function createSilentOpusStream() {
         if (!isRunning || stream.destroyed) {
             return;
         }
-        
+
+        // Verifica se o player está ativo
         if (audioPlayer && (audioPlayer.state.status === AudioPlayerStatus.Idle || 
             audioPlayer.state.status === AudioPlayerStatus.AutoPaused)) {
             return;
         }
 
         try {
-            let opusFrame;
-            if (opusEncoder._isOpusScript) {
-                // Usa OpusScript
-                opusFrame = opusEncoder.encode(silencePcmBuffer);
-            } else {
-                // Usa @discordjs/opus nativo
-                opusFrame = opusEncoder.encode(silencePcmBuffer, frameSize);
-            }
+            // Codifica o PCM mudo para Opus
+            // A API do @discordjs/opus espera o buffer PCM e o tamanho do frame (em samples)
+            const opusFrame = encoder.encode(silencePcmBuffer, frameSize);
             stream.write(opusFrame);
         } catch (error) {
             console.error('Erro ao codificar Opus:', error);
@@ -134,13 +133,13 @@ function createSilentOpusStream() {
 
 function restartSilentStream() {
     if (!audioPlayer) return;
-    
+
     audioPlayer.stop(true);
-    
+
     setTimeout(() => {
         const silentStream = createSilentOpusStream();
         const resource = createAudioResource(silentStream, {
-            inputType: 'opus',
+            inputType: 'opus', // Envia Opus diretamente
             inlineVolume: true
         });
         audioPlayer.play(resource);
@@ -215,7 +214,7 @@ async function joinChannel() {
 
 function scheduleReconnect() {
     if (reconnectTimer) return;
-    
+
     const delay = 10000;
     console.log(`⏳ Agendando reconexão em ${delay / 1000} segundos...`);
     reconnectTimer = setTimeout(() => {
@@ -247,10 +246,5 @@ process.on('unhandledRejection', (err) => {
 process.on('uncaughtException', (err) => {
     console.error('Uncaught Exception:', err);
 });
-
-if (!CONFIG.token || !CONFIG.guildId || !CONFIG.channelId) {
-    console.error("Erro: Variáveis de ambiente faltando.");
-    process.exit(1);
-}
 
 client.login(CONFIG.token);
