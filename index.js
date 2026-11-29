@@ -5,19 +5,68 @@ const {
     createAudioResource,
     AudioPlayerStatus,
     NoSubscriberBehavior,
-    entersState
+    entersState,
+    VoiceConnectionStatus
 } = require('@discordjs/voice');
 const { PassThrough } = require('stream');
 const http = require('http');
 
-// Tentativa de carregar o encoder Opus
-// O @discordjs/opus tenta carregar o binário nativo automaticamente.
+// Carrega o encoder Opus
 let opus;
 try {
     opus = require('@discordjs/opus');
+    // Log para debug: Verifique os logs do Render para ver o que foi carregado
+    console.log("✅ @discordjs/opus carregado. Keys:", Object.keys(opus));
+    console.log("✅ Tipo do objeto opus:", typeof opus);
+    console.log("✅ Has Encoder property?", 'Encoder' in opus);
+    console.log("✅ Has default property?", 'default' in opus);
+    
+    // Se a versão mais recente usar exportação padrão, ajuste aqui
+    // Em algumas versões, a classe pode estar em opus.default ou ser o próprio opus
+    if (typeof opus !== 'function' && !opus.Encoder) {
+        console.warn("⚠️ Estrutura inesperada do @discordjs/opus. Tentando fallbacks...");
+    }
 } catch (e) {
-    console.error("Falha ao carregar @discordjs/opus. Verifique se a instalação foi bem-sucedida.");
+    console.error("❌ Falha ao carregar @discordjs/opus:", e.message);
     process.exit(1);
+}
+
+// ... (restante do seu código)
+
+// Inicializa o Encoder Opus
+function initOpus() {
+    if (opusEncoder) return opusEncoder;
+
+    try {
+        // Determine a classe Encoder correta
+        let EncoderClass = opus.Encoder;
+        
+        // Fallback para casos em que a classe é o módulo inteiro ou está em .default
+        if (!EncoderClass && opus.default && opus.default.Encoder) {
+            EncoderClass = opus.default.Encoder;
+        } else if (!EncoderClass && typeof opus === 'function') {
+            // Em algumas versões muito antigas ou experimentais, o módulo inteiro é a classe
+            EncoderClass = opus;
+        }
+
+        if (!EncoderClass) {
+            throw new Error("Não foi possível encontrar a classe Encoder no @discordjs/opus.");
+        }
+
+        // API moderna do @discordjs/opus (0.9+)
+        // sampleRate: 48000, channels: 2 (estéreo)
+        opusEncoder = new EncoderClass(48000, 2);
+        opusEncoder.setBitrate(32000); // 32kbps
+        opusEncoder.setFec(false);
+        opusEncoder.setPlc(false);
+        opusEncoder.setDtx(false);
+        opusEncoder.setApplication(32); // OPUS_APPLICATION_VOIP
+        console.log("✅ Encoder Opus inicializado com sucesso.");
+        return opusEncoder;
+    } catch (error) {
+        console.error("❌ Falha ao inicializar o Encoder Opus:", error);
+        throw error;
+    }
 }
 
 // ================= CONFIGURAÇÕES =================
@@ -58,7 +107,7 @@ function initOpus() {
         opusEncoder.setBitrate(32000); // 32kbps
         opusEncoder.setFec(false);
         opusEncoder.setPlc(false);
-        opusEncoder.setDtx(false);
+        opusEncoder.setDtx(false); // Importante: Garante que pacotes sejam enviados mesmo no silêncio
         opusEncoder.setApplication(32); // OPUS_APPLICATION_VOIP
         console.log("✅ Encoder Opus inicializado com sucesso.");
         return opusEncoder;
@@ -111,7 +160,6 @@ function createSilentOpusStream() {
 
         try {
             // Codifica o PCM mudo para Opus
-            // A API do @discordjs/opus espera o buffer PCM e o tamanho do frame (em samples)
             const opusFrame = encoder.encode(silencePcmBuffer, frameSize);
             stream.write(opusFrame);
         } catch (error) {
@@ -138,9 +186,9 @@ function restartSilentStream() {
 
     setTimeout(() => {
         const silentStream = createSilentOpusStream();
+        // CORREÇÃO: Removi inlineVolume: true. Não é necessário para Opus puro.
         const resource = createAudioResource(silentStream, {
-            inputType: 'opus', // Envia Opus diretamente
-            inlineVolume: true
+            inputType: 'opus'
         });
         audioPlayer.play(resource);
         console.log('🔊 Transmitindo silêncio Opus (farming horas).');
@@ -174,17 +222,18 @@ async function joinChannel() {
             guildId: CONFIG.guildId,
             adapterCreator: guild.voiceAdapterCreator,
             selfDeaf: true,
-            selfMute: false
+            selfMute: false // Garante que o bot envie pacotes de áudio
         });
 
-        await entersState(audioConnection, 'ready', 10000);
+        // CORREÇÃO: Use a enumeração VoiceConnectionStatus.Ready
+        await entersState(audioConnection, VoiceConnectionStatus.Ready, 10000);
         console.log('✅ Conectado ao canal de voz com sucesso.');
 
         if (!audioPlayer) {
             audioPlayer = createAudioPlayer({
                 behaviors: {
                     noSubscriber: NoSubscriberBehavior.Pause,
-                    maxMissedFrames: 2
+                    maxMissedFrames: 5 // Aumentado para 5 (100ms) para tolerar oscilações
                 }
             });
 
