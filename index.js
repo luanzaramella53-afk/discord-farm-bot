@@ -25,7 +25,8 @@ try {
 const CONFIG = {
     token: process.env.DISCORD_TOKEN,
     guildId: process.env.GUILD_ID,
-    channelId: process.env.CHANNEL_ID
+    channelId: process.env.CHANNEL_ID,
+    presenceText: process.env.PRESENCE_TEXT || "𝐃𝐞𝐯𝐞𝐥𝐨𝐩𝐞𝐝 𝐛𝐲: @Ansiedade '00⛧"
 };
 // ================================================
 
@@ -35,6 +36,13 @@ if (!CONFIG.token || !CONFIG.guildId || !CONFIG.channelId) {
     process.exit(1);
 }
 
+// Verificação básica do formato do token
+if (!CONFIG.token.includes('.') || CONFIG.token.split('.').length !== 3) {
+    console.error("❌ Erro: O token parece inválido. Ele deve ter 3 partes separadas por pontos.");
+    process.exit(1);
+}
+
+// Intenções: Precisamos de Guilds (para ver o servidor) e GuildVoiceStates (para saber quando é desconectado)
 const client = new Client({
     intents: [
         GatewayIntentBits.Guilds,
@@ -48,102 +56,69 @@ let isConnecting = false;
 let reconnectTimer = null;
 let opusEncoder;
 
-// Inicializa o Encoder Opus (Corrigido para OpusEncoder)
+// Inicializa o Encoder Opus
 function initOpus() {
     if (opusEncoder) return opusEncoder;
 
     try {
-        // Detecta a classe correta (OpusEncoder ou Encoder)
         let EncoderClass = null;
 
         if (opus.OpusEncoder) {
             EncoderClass = opus.OpusEncoder;
-            console.log("✅ Usando classe: opus.OpusEncoder");
         } else if (opus.Encoder) {
             EncoderClass = opus.Encoder;
-            console.log("✅ Usando classe: opus.Encoder");
         } else if (opus.default && opus.default.OpusEncoder) {
             EncoderClass = opus.default.OpusEncoder;
-            console.log("✅ Usando classe: opus.default.OpusEncoder");
         }
 
         if (!EncoderClass) {
-            throw new Error("Classe Encoder não encontrada. Keys disponíveis: " + Object.keys(opus).join(", "));
+            throw new Error("Classe Encoder não encontrada. Keys: " + Object.keys(opus).join(", "));
         }
 
-        // Instancia o encoder
-        // sampleRate: 48000, channels: 2 (estéreo)
         opusEncoder = new EncoderClass(48000, 2);
         
-        // Configura as opções (com verificação de existência)
-        if (typeof opusEncoder.setBitrate === 'function') {
-            opusEncoder.setBitrate(32000); // 32kbps
-        }
-        if (typeof opusEncoder.setFec === 'function') {
-            opusEncoder.setFec(false);
-        }
-        if (typeof opusEncoder.setPlc === 'function') {
-            opusEncoder.setPlc(false);
-        }
-        if (typeof opusEncoder.setDtx === 'function') {
-            opusEncoder.setDtx(false);
-        }
-        if (typeof opusEncoder.setApplication === 'function') {
-            opusEncoder.setApplication(32); // OPUS_APPLICATION_VOIP
-        }
+        if (typeof opusEncoder.setBitrate === 'function') opusEncoder.setBitrate(32000);
+        if (typeof opusEncoder.setFec === 'function') opusEncoder.setFec(false);
+        if (typeof opusEncoder.setPlc === 'function') opusEncoder.setPlc(false);
+        if (typeof opusEncoder.setDtx === 'function') opusEncoder.setDtx(false);
+        if (typeof opusEncoder.setApplication === 'function') opusEncoder.setApplication(32);
 
-        console.log("✅ Encoder Opus inicializado com sucesso.");
+        console.log("✅ Encoder Opus inicializado.");
         return opusEncoder;
-
     } catch (error) {
         console.error("❌ Falha ao inicializar o Encoder Opus:", error);
         throw error;
     }
 }
 
-// Servidor HTTP para manter o serviço ativo no Render
+// Servidor HTTP para Render
 const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/plain' });
-    res.end('Discord Farm Bot is online.');
+    res.end('Self-Bot Farming Online.');
+});
+server.listen(process.env.PORT || 3000, () => {
+    console.log(`HTTP server running on port ${process.env.PORT || 3000}`);
 });
 
-const port = process.env.PORT || 3000;
-server.listen(port, () => {
-    console.log(`HTTP server running on port ${port}`);
-});
-
-// Cria um stream de silêncio Opus
+// Stream de Silêncio com Jitter Humano
 function createSilentOpusStream() {
     const encoder = initOpus();
-
     const stream = new PassThrough({
         objectMode: false,
         highWaterMark: 65536
     });
 
-    // 960 samples = 20ms de áudio em 48kHz
-    const frameSize = 960;
-    // 960 samples * 2 bytes (16-bit) * 2 channels (estéreo)
+    const frameSize = 960; // 20ms
     const bytesPerFrame = frameSize * 2 * 2;
-
-    // Buffer de silêncio PCM (todos zeros)
     const silencePcmBuffer = Buffer.alloc(bytesPerFrame);
 
     let isRunning = true;
 
     const writeSilence = () => {
-        if (!isRunning || stream.destroyed) {
-            return;
-        }
-
-        // Verifica se o player está ativo
-        if (audioPlayer && (audioPlayer.state.status === AudioPlayerStatus.Idle || 
-            audioPlayer.state.status === AudioPlayerStatus.AutoPaused)) {
-            return;
-        }
+        if (!isRunning || stream.destroyed) return;
+        if (!audioPlayer || audioPlayer.state.status === AudioPlayerStatus.Idle) return;
 
         try {
-            // Codifica o PCM mudo para Opus
             const opusFrame = encoder.encode(silencePcmBuffer, frameSize);
             stream.write(opusFrame);
         } catch (error) {
@@ -151,7 +126,10 @@ function createSilentOpusStream() {
             return;
         }
 
-        setTimeout(writeSilence, 20);
+        // Jitter Humano: Variação entre 19ms e 21ms para parecer menos "robótico"
+        const jitter = (Math.random() * 2) - 1; // -1 a 1
+        const delay = 20 + jitter; 
+        setTimeout(writeSilence, delay);
     };
 
     writeSilence();
@@ -174,7 +152,7 @@ function restartSilentStream() {
             inputType: 'opus'
         });
         audioPlayer.play(resource);
-        console.log('🔊 Transmitindo silêncio Opus (farming horas).');
+        console.log('🔊 Transmitindo silêncio (Self-Bot).');
     }, 500);
 }
 
@@ -197,7 +175,13 @@ async function joinChannel() {
 
         const guild = client.guilds.cache.get(CONFIG.guildId);
         if (!guild) {
-            throw new Error(`Guild ${CONFIG.guildId} não encontrada.`);
+            throw new Error(`Guild ${CONFIG.guildId} não encontrada no cache.`);
+        }
+
+        // Verifica se a conta (self) já está em um canal
+        const me = client.user;
+        if (me.voice && me.voice.channelId) {
+            console.log(`⚠️ Conta já está no canal: ${me.voice.channelId}. Tentando reconectar...`);
         }
 
         audioConnection = joinVoiceChannel({
@@ -209,7 +193,7 @@ async function joinChannel() {
         });
 
         await entersState(audioConnection, VoiceConnectionStatus.Ready, 10000);
-        console.log('✅ Conectado ao canal de voz com sucesso.');
+        console.log('✅ Conectado ao canal de voz (Self-Bot).');
 
         if (!audioPlayer) {
             audioPlayer = createAudioPlayer({
@@ -237,7 +221,7 @@ async function joinChannel() {
         isConnecting = false;
 
     } catch (error) {
-        console.error('❌ Erro ao conectar ao canal:', error.message);
+        console.error('❌ Erro ao conectar:', error.message);
         isConnecting = false;
         scheduleReconnect();
     }
@@ -245,34 +229,43 @@ async function joinChannel() {
 
 function scheduleReconnect() {
     if (reconnectTimer) return;
-
-    const delay = 10000;
-    console.log(`⏳ Agendando reconexão em ${delay / 1000} segundos...`);
+    // Adiciona jitter na reconexão também (9s a 11s)
+    const delay = 10000 + (Math.random() * 2000 - 1000); 
+    console.log(`⏳ Reconectando em ${Math.round(delay / 1000)}s...`);
     reconnectTimer = setTimeout(() => {
         reconnectTimer = null;
         joinChannel();
     }, delay);
 }
 
+// Evento de Login (Self-Bot)
 client.once('ready', async () => {
-    console.log(`🤖 Bot logado como ${client.user.tag}`);
+    console.log(`🤖 Self-Bot logado como ${client.user.tag} (ID: ${client.user.id})`);
+    
+    // Define a presença
     client.user.setPresence({
         activities: [{ 
-            name: "𝐃𝐞𝐯𝐞𝐥𝐨𝐩𝐞𝐝 𝐛𝐲: @Ansiedade '00⛧",
+            name: CONFIG.presenceText,
             type: ActivityType.Listening 
         }],
         status: 'online'
     });
+
     joinChannel();
 });
 
+// Monitora desconexões
 client.on('voiceStateUpdate', (oldState, newState) => {
-    if (newState.id === client.user.id && !newState.channelId && !isConnecting) {
-        console.log('⚠️ Bot foi desconectado do canal.');
-        scheduleReconnect();
+    // Verifica se é a própria conta
+    if (newState.id === client.user.id) {
+        if (!newState.channelId && !isConnecting) {
+            console.log('⚠️ Self-Bot foi desconectado do canal.');
+            scheduleReconnect();
+        }
     }
 });
 
+// Tratamento de erros de rede
 process.on('unhandledRejection', (err) => {
     console.error('Unhandled Promise Rejection:', err);
 });
@@ -281,4 +274,5 @@ process.on('uncaughtException', (err) => {
     console.error('Uncaught Exception:', err);
 });
 
+// Inicia o login
 client.login(CONFIG.token);
